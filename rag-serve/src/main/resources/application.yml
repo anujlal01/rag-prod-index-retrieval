@@ -1,0 +1,28 @@
+# Read-only answering service configuration.
+# Functional config (Qdrant/OpenAI/Cohere/Anthropic/Postgres, retrieval mode) comes from ENVIRONMENT
+# VARIABLES via RagConfig, NOT from here, so both runnables share one source of truth. This file only
+# covers the web server and metrics, which are Spring-specific.
+
+server:
+  port: 8080
+  # Fail fast instead of hanging if a downstream (Qdrant, OpenAI, Claude) is slow.
+  tomcat:
+    connection-timeout: 5s
+
+spring:
+  application:
+    name: rag-serve
+
+# Expose health and Prometheus metrics. Prometheus scrapes /actuator/prometheus.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: rag-serve
+  endpoint:
+    health:
+      probes:
+        enabled: true   # liveness/readiness groups for orchestration

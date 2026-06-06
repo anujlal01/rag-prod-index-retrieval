@@ -1,0 +1,10 @@
+{
+  "_comment": "PLACEHOLDER eval set. Replace relevantIds with real chunk ids or doc_keys from YOUR corpus. relevantIds may be chunk ids (docKey#index) or document keys (text:chunking). k is the recall cutoff.",
+  "k": 5,
+  "cases": [
+    { "query": "How does reciprocal rank fusion combine results?", "relevantIds": ["text:hybrid_search"], "filter": null },
+    { "query": "What is a cross-encoder reranker and why is it more accurate?", "relevantIds": ["text:reranking"], "filter": null },
+    { "query": "How should documents be split into chunks?", "relevantIds": ["text:chunking"], "filter": null },
+    { "query": "What does a vector database store and how is it searched?", "relevantIds": ["text:vector_databases"], "filter": null }
+  ]
+}

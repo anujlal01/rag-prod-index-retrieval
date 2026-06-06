@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Parent POM for the production RAG system. Three modules:
+    rag-core        - all RAG logic as a library (no web framework, no main)
+    rag-ingest-job  - standalone batch ingestion runnable (writes)
+    rag-serve       - read-only Spring Boot answering service (reads)
+
+  VERSION NOTE: dependency versions below are reasonable as of this writing. Pin them to what your
+  environment supports and verify the cloud-client APIs (Qdrant especially) compile against the exact
+  versions you choose - the adapter code is written to the documented API shapes, not compiled here.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>org.example</groupId>
+  <artifactId>rag-parent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <name>rag-parent</name>
+
+  <modules>
+    <module>rag-core</module>
+    <module>rag-ingest-job</module>
+    <module>rag-serve</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+    <!-- Pin/verify these against your environment -->
+    <qdrant.client.version>1.12.0</qdrant.client.version>
+    <langchain4j.version>0.35.0</langchain4j.version>
+    <spring.boot.version>3.3.4</spring.boot.version>
+    <picocli.version>4.7.6</picocli.version>
+    <postgresql.version>42.7.4</postgresql.version>
+    <hikari.version>5.1.0</hikari.version>
+    <pdfbox.version>3.0.3</pdfbox.version>
+    <jackson.version>2.17.2</jackson.version>
+    <junit.version>5.10.2</junit.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.2.5</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>
