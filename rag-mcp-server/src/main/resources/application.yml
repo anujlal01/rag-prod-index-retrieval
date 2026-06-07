@@ -1,0 +1,29 @@
+# rag-mcp-server configuration
+#
+# Transport options:
+#   stdio — default; for local use with Claude Desktop or any MCP host that spawns the server as a
+#           child process.  No port is needed.  This is the recommended starting point.
+#   sse   — HTTP + Server-Sent Events; for a remotely accessible shared server.  Set port below.
+#
+# Switch between them here with no code changes.
+
+spring:
+  ai:
+    mcp:
+      server:
+        # Transport: stdio (local) or sse (remote).
+        transport: stdio
+
+        # Only used when transport: sse.
+        # port: 8090
+
+        # Server identity advertised to connecting MCP hosts.
+        name: rag-mcp-server
+        version: 1.0.0
+
+# Ingest security: only file paths under this directory are accepted by the ingest_document tool.
+# The host layer should enforce this too; the server enforces it as a secondary check.
+# Set RAG_INGEST_ALLOWED_DIR in the environment to override.
+rag:
+  mcp:
+    ingest-allowed-dir: ${RAG_INGEST_ALLOWED_DIR:data}

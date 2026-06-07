@@ -24,6 +24,7 @@
     <module>rag-core</module>
     <module>rag-ingest-job</module>
     <module>rag-serve</module>
+    <module>rag-mcp-server</module>
   </modules>
 
   <properties>

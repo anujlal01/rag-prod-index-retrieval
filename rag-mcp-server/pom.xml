@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  rag-mcp-server: Spring AI MCP server that exposes four RAG tools to any MCP-compatible LLM host.
+
+  Depends only on rag-core (reuses all existing services — retriever, ingestion service, state store,
+  vector store). Zero changes to rag-core, rag-ingest-job, or rag-serve.
+
+  Packaged as a Spring Boot executable jar (stdio transport by default; switch to sse in
+  application.yml for a remote server).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.example</groupId>
+    <artifactId>rag-parent</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>rag-mcp-server</artifactId>
+  <name>rag-mcp-server</name>
+
+  <dependencyManagement>
+    <dependencies>
+      <!-- Import the Spring Boot BOM so starter versions are managed consistently. -->
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring.boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+
+    <!-- rag-core: all RAG logic (retriever, ingestion service, state store, vector store, config). -->
+    <dependency>
+      <groupId>org.example</groupId>
+      <artifactId>rag-core</artifactId>
+      <version>1.0.0</version>
+    </dependency>
+
+    <!--
+      Spring AI MCP server starter (stdio + SSE transports, tool registration via @Tool).
+      Version: align with your Spring AI release train.
+      Docs: https://docs.spring.io/spring-ai/reference/api/mcp/mcp-server-boot-starter-docs.html
+    -->
+    <dependency>
+      <groupId>org.springframework.ai</groupId>
+      <artifactId>spring-ai-mcp-server-spring-boot-starter</artifactId>
+      <version>1.0.0</version>
+    </dependency>
+
+    <!-- Jackson: serialises tool results (RetrievedChunk lists, DocState lists) to JSON strings. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>${jackson.version}</version>
+    </dependency>
+
+    <!-- JUnit 5 for unit tests. -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+  </dependencies>
+
+  <build>
+    <finalName>rag-mcp-server</finalName>
+    <plugins>
+      <!-- Package as a self-contained Spring Boot executable jar. -->
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring.boot.version}</version>
+        <executions>
+          <execution>
+            <goals><goal>repackage</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

@@ -14,9 +14,164 @@ step. This README covers structure, configuration, and how to run.
 | `rag-core` | All RAG logic as a library (parse, normalize, chunk, embed, store, retrieve, rerank, ground, generate, evaluate). No web framework, no `main`. | — |
 | `rag-ingest-job` | Standalone batch runnable. `--worklist <file>` drives incremental ingestion. Run on a schedule, exits. | Yes |
 | `rag-serve` | Read-only Spring Boot service: `/search`, `/ask`, `/healthz`, plus Prometheus metrics. | No |
+| `rag-mcp-server` | Spring AI MCP server exposing four tools (`search`, `ingest_document`, `list_documents`, `get_document_chunks`) so any MCP-compatible LLM host can consume this RAG system without custom glue code. | Ingest only |
 
 Indexing (heavy, scheduled) and serving (latency-sensitive, always-on) are separate runnables sharing
 `rag-core`, so the daily re-index can never block live queries, and the two scale and fail independently.
+
+## MCP Server — RAG as a Tool
+
+`rag-mcp-server` exposes this RAG system as a [Model Context Protocol](https://modelcontextprotocol.io)
+server. Any MCP-compatible host (Claude Desktop, a custom agent, VS Code) can connect to it and use the
+four tools below without rebuilding retrieval logic.
+
+The module depends only on `rag-core` — it reuses every existing service (retrieval, ingestion, Qdrant
+client, Postgres ledger) with no duplication.
+
+### Tools exposed
+
+| Tool | Input | Output | Touches |
+|---|---|---|---|
+| `search` | `query` (string), `top_k` (int, default 5), `mode` (DENSE\|HYBRID, default HYBRID) | Ranked chunks — content, source doc, chunk index, score — as JSON string | Qdrant (read) |
+| `ingest_document` | `file_path` (string) | Ingestion result: skipped / inserted / updated, plus chunk count | Qdrant + Postgres (write) |
+| `list_documents` | `limit` (int, default 20) | Doc list — key, path, SHA-256 hash, chunk count, last ingested timestamp — as JSON string | Postgres (read) |
+| `get_document_chunks` | `doc_key` (string) | All chunks for that document in order — content, chunk index, metadata — as JSON string | Qdrant (read) |
+
+### Security note — `ingest_document`
+
+`ingest_document` is the only write tool. Because the model supplies `file_path` as a string, the host
+layer **must** validate the path before the call reaches the MCP server — the model should not freely
+specify arbitrary filesystem paths. Recommended host-layer checks:
+
+- Whitelist an allowed ingest directory (e.g. `RAG_INGEST_ALLOWED_DIR`).
+- Reject any path containing `..` or pointing outside the allowed directory.
+- The MCP server performs a secondary check server-side and returns `McpException` on violation.
+
+The other three tools are read-only and carry no equivalent risk.
+
+### Call flows
+
+The diagrams below show how each tool call moves through the system. The key principle throughout:
+**the model generates intent as text — the host/client executes it**. The model never directly touches
+Qdrant, Postgres, or the filesystem.
+
+---
+
+#### `search` — hybrid RAG retrieval
+
+```
+User
+ └─▶ Host (runs LLM)
+       └─▶ Model (decides to call search tool)
+             └─▶ Client (executes tool call)
+                   └─▶ rag-mcp-server
+                         └─▶ Qdrant  ──  hybrid dense+BM25 search, RRF fusion
+                               └─▶ ranked chunks
+                         └─▶ Client ◀── JSON: content, source, chunk index, score
+                   └─▶ Model receives chunks, synthesises answer
+ └─▶ User sees response
+```
+
+What the model controls: the query string, `top_k`, and `mode`.
+What the model never touches: Qdrant directly, embeddings, RRF fusion — all handled inside `rag-mcp-server`.
+
+---
+
+#### `ingest_document` — incremental ingestion
+
+```
+User
+ └─▶ Host (runs LLM)
+       └─▶ Model (intent to ingest a file)
+             └─▶ Host confirms (validates file_path against allowed directory — outside model)
+                   └─▶ Client (executes tool call only after host validation passes)
+                         └─▶ rag-mcp-server
+                               └─▶ Ingestion pipeline (SHA-256 hash → skip/update/insert decision)
+                                     └─▶ Qdrant  ──  delete-by-doc-key then upsert chunks
+                                     └─▶ Postgres  ──  state ledger updated
+                               └─▶ result: skipped | inserted | updated, chunk count
+                   └─▶ Model receives result, reports to user
+ └─▶ User sees outcome
+```
+
+The host validation step (path whitelisting) happens **before** the call reaches `rag-mcp-server`.
+The server also performs a secondary path check and throws `McpException` on violation.
+The model never sees or controls the path validation logic.
+
+---
+
+#### `list_documents` — discover ingested documents
+
+```
+User
+ └─▶ Host (runs LLM)
+       └─▶ Model (intent to list documents)
+             └─▶ Client (executes tool call)
+                   └─▶ rag-mcp-server
+                         └─▶ Postgres  ──  query state ledger
+                               └─▶ doc list: key, path, hash, chunk count, timestamp
+                   └─▶ Model receives list, reports to user
+ └─▶ User sees document inventory
+```
+
+Read-only. No confirmation needed. Useful when the model needs to discover what is in the knowledge
+base before deciding what to search or ingest. Typically called before `search` or `get_document_chunks`
+when the user asks about the corpus contents.
+
+---
+
+#### `get_document_chunks` — fetch all chunks for one document
+
+```
+User
+ └─▶ Host (runs LLM)
+       └─▶ Model (intent to read a specific document)
+             └─▶ Client (executes tool call)
+                   └─▶ rag-mcp-server
+                         └─▶ Qdrant  ──  filter by doc_key, return all chunks in order
+                               └─▶ chunks: content, chunk index, metadata
+                   └─▶ Model receives all chunks, synthesises answer
+ └─▶ User sees response
+```
+
+Read-only. Complements `search`: `search` finds relevant chunks across all documents; this tool reads
+the entire content of one specific document. Use when the user wants to read a document in full rather
+than search across the corpus.
+
+### Architecture position
+
+```
+rag-parent
+├── rag-core          (RAG library — shared by all modules, unchanged)
+├── rag-ingest-job    (batch ingestion runnable, unchanged)
+├── rag-serve         (Spring Boot REST service, unchanged)
+└── rag-mcp-server    (Spring AI MCP server — depends on rag-core only)
+```
+
+`rag-mcp-server` is a peer module. It adds zero changes to the existing three modules.
+
+### Transport
+
+Configured via `application.yml` in `rag-mcp-server`. Default is `stdio` (for local Claude Desktop
+use). Switch to `sse` for a remotely accessible server:
+
+```yaml
+spring:
+  ai:
+    mcp:
+      server:
+        transport: stdio   # or: sse
+        port: 8090         # only used when transport: sse
+```
+
+### Run — MCP server (stdio, local)
+
+```
+java -jar rag-mcp-server/target/rag-mcp-server.jar
+```
+
+Point Claude Desktop at this jar in its MCP config. The four tools will appear automatically in the
+model's available tool list via `list_tools` on startup.
 
 ## Key design points
 
